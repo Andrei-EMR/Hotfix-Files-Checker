@@ -1,6 +1,6 @@
 """
-Notepad File Comparator - Desktop GUI Application
-Compares notepad entries (date, size, filename) against actual files in a folder.
+Hotfix Files Checker - Desktop GUI Application
+Compares hotfix entries (date, size, filename) against actual files in a folder.
 """
 
 import tkinter as tk
@@ -16,7 +16,7 @@ NOTEPAD_LINE_PATTERN = re.compile(
     r"^\s*(\d{2}\s+[A-Za-z]{3}\s+\d{4})\s+([\d,]+)\s+(.+?)\s*$"
 )
 MATCHED_COLOR = "#90EE90"     # Light green
-UNMATCHED_COLOR = "#FFB6C6"   # Light red
+UNMATCHED_COLOR = "#FFB6B6"   # Light red
 HEADER_COLOR = "#E0E0E0"      # Light gray
 
 
@@ -99,7 +99,7 @@ class ComparatorApp(tk.Tk):
 
     def __init__(self):
         super().__init__()
-        self.title("Notepad File Comparator")
+        self.title("Hotfix Files Checker")
         self.geometry("1200x750")
         self.resizable(True, True)
 
@@ -114,16 +114,20 @@ class ComparatorApp(tk.Tk):
     def build_ui(self):
         """Construct the GUI layout."""
         
+        # === MAIN SPLIT PANED WINDOW ===
+        self.main_pane = tk.PanedWindow(self, orient=tk.VERTICAL, sashrelief="raised")
+        self.main_pane.pack(fill="both", expand=True, padx=8, pady=6)
+
         # === INPUT SECTION ===
-        input_frame = ttk.LabelFrame(self, text="Input", padding=10)
-        input_frame.pack(fill="x", padx=8, pady=6)
+        input_frame = ttk.LabelFrame(self.main_pane, text="Input", padding=10)
+        self.main_pane.add(input_frame, minsize=200)
 
         # Notepad text input
         text_label = tk.Label(input_frame, text="Paste notepad lines:")
         text_label.pack(anchor="w", pady=(0, 4))
         
         self.text_input = tk.Text(input_frame, height=6, width=140, wrap="word")
-        self.text_input.pack(fill="both", expand=False, padx=0, pady=(0, 8))
+        self.text_input.pack(fill="both", expand=True, padx=0, pady=(0, 8))
         self.text_input.bind("<KeyRelease>", lambda e: self.update_compare_button())
 
         # Control row: folder + tolerances
@@ -159,38 +163,50 @@ class ComparatorApp(tk.Tk):
         self.btn_reset = tk.Button(control_row, text="Reset Results", command=self.on_reset, bg="#FF9800", fg="white", padx=10)
         self.btn_reset.pack(side="left", padx=4)
 
-        # === RESULTS SECTION ===
-        results_frame = ttk.LabelFrame(self, text="Results", padding=10)
-        results_frame.pack(fill="both", expand=True, padx=8, pady=6)
+        # Match/mismatch stats label next to reset
+        self.stats_label = tk.Label(control_row, text="Results: 0 total; 0 MATCH, 0 MISMATCH", fg="black")
+        self.stats_label.pack(side="left", padx=(12, 4))
 
-        # Treeview
+        # === RESULTS SECTION ===
+        results_frame = ttk.LabelFrame(self.main_pane, text="Results", padding=10)
+        self.main_pane.add(results_frame, minsize=250)
+
+        # Treeview with resizable columns
         columns = ("filename", "notepad_date", "actual_date", "notepad_size", "actual_size", "status")
-        self.tree = ttk.Treeview(results_frame, columns=columns, show="headings", height=22)
+        self.tree = ttk.Treeview(results_frame, columns=columns, show="headings", height=25)
 
         # Define headings
         headings = [
-            ("filename", "Filename", 200),
-            ("notepad_date", "Notepad Date", 130),
-            ("actual_date", "Actual File Date", 130),
-            ("notepad_size", "Notepad Size", 130),
-            ("actual_size", "Actual Size", 130),
-            ("status", "Status", 100),
+            ("filename", "Filename"),
+            ("notepad_date", "Notepad Date"),
+            ("actual_date", "Actual Date"),
+            ("notepad_size", "Notepad Size"),
+            ("actual_size", "Actual Size"),
+            ("status", "Status"),
         ]
-        for col, text, width in headings:
+        for col, text in headings:
             self.tree.heading(col, text=text, anchor="w")
-            self.tree.column(col, anchor="w", width=width)
+            self.tree.column(col, anchor="w", width=120, stretch=True)  # Allow stretching
 
         # Style
         style = ttk.Style()
         style.configure("Treeview", rowheight=22, font=("TkDefaultFont", 10))
         style.configure("Treeview.Heading", font=("TkDefaultFont", 10, "bold"))
 
-        self.tree.pack(side="left", fill="both", expand=True)
+        # Vertical scrollbar - removed as requested
+        # v_scrollbar = ttk.Scrollbar(results_frame, orient="vertical", command=self.tree.yview)
+        # self.tree.configure(yscrollcommand=v_scrollbar.set)
 
-        # Scrollbar
-        scrollbar = ttk.Scrollbar(results_frame, orient="vertical", command=self.tree.yview)
-        scrollbar.pack(side="right", fill="y")
-        self.tree.configure(yscrollcommand=scrollbar.set)
+        # Horizontal scrollbar at bottom
+        h_scrollbar = ttk.Scrollbar(results_frame, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(xscrollcommand=h_scrollbar.set)
+
+        # Pack tree and scrollbars
+        self.tree.pack(side="top", fill="both", expand=True)
+        h_scrollbar.pack(side="bottom", fill="x")
+        # v_scrollbar.pack(side="right", fill="y")  # Removed
+
+        # (No results label in lower pane; stats in top control row as requested)
 
         # Status bar
         self.status_label = tk.Label(self, text="Ready. Paste notepad lines and select a folder.", bg="#f0f0f0", relief="sunken", anchor="w")
@@ -303,29 +319,30 @@ class ComparatorApp(tk.Tk):
 
         # Compare
         matched_count = 0
+        total_lines = len(entries)
+
         for entry in entries:
             actual_file = self.folder_files.get(entry.filename)
+            date_diff = None
+            size_diff = None
+            is_match = False
 
             if actual_file:
                 date_diff = abs((actual_file.date - entry.date).days)
                 size_diff = abs(actual_file.size - entry.size_bytes)
-
                 is_match = (date_diff <= date_tol and size_diff <= size_tol)
-                if is_match:
-                    matched_count += 1
-                    status = "✅ MATCHED"
-                    color = MATCHED_COLOR
-                else:
-                    status = "❌ UNMATCHED"
-                    color = UNMATCHED_COLOR
 
+            if is_match:
+                matched_count += 1
+                status = "MATCH"
+                row_tag = "match"
                 actual_date_str = actual_file.date.strftime(DATE_FORMAT)
                 actual_size_str = f"{actual_file.size:,}"
             else:
-                status = "❌ UNMATCHED"
-                color = UNMATCHED_COLOR
-                actual_date_str = ""
-                actual_size_str = ""
+                status = "MISMATCH"
+                row_tag = "mismatch"
+                actual_date_str = actual_file.date.strftime(DATE_FORMAT) if actual_file else ""
+                actual_size_str = f"{actual_file.size:,}" if actual_file else ""
 
             item = self.tree.insert("", "end", values=(
                 entry.filename,
@@ -334,21 +351,21 @@ class ComparatorApp(tk.Tk):
                 f"{entry.size_bytes:,}",
                 actual_size_str,
                 status
-            ))
-
-            # Color the row
-            self.tree.item(item, tags=(color,))
+            ), tags=(row_tag,))
 
         # Apply tag coloring
-        self.tree.tag_configure(MATCHED_COLOR, background=MATCHED_COLOR, foreground="black")
-        self.tree.tag_configure(UNMATCHED_COLOR, background=UNMATCHED_COLOR, foreground="white")
+        self.tree.tag_configure("match", background="#90EE90")  # Light green
+        self.tree.tag_configure("mismatch", background="#FFB6C6")  # Light red
 
-        self.status_label.config(text=f"Comparison complete: {matched_count} matched out of {len(entries)} entries.")
+        mismatch_count = total_lines - matched_count
+        self.stats_label.config(text=f"Results: {total_lines} total lines; {matched_count} MATCH, {mismatch_count} MISMATCH.")
+        self.status_label.config(text="Comparison complete.")
 
     def on_reset(self):
         """Handle Reset button click."""
         for item in self.tree.get_children():
             self.tree.delete(item)
+        self.stats_label.config(text="Results: 0 total; 0 MATCH, 0 MISMATCH")
         self.status_label.config(text="Results cleared. Ready to compare again.")
 
     def run(self):
